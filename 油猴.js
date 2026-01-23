@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         广东公需课自动刷课助手
-// @namespace    https://github.com/cxcs
-// @version      1.0.5
-// @description  自动播放、静音、答题、跳转下一节，支持页面刷新后自动恢复
+// @namespace    https://github.com/
+// @version      1.1.6
+// @description  自动播放、静音、答题、跳转下一节，支持页面刷新后自动恢复，浏览器页面可以不用显示在最上层
 // @author       CxCS
 // @match        https://ggfw.hrss.gd.gov.cn/zxpx/auc/play/player*
 // @grant        none
@@ -243,6 +243,11 @@
       btn.click();
       btn.setAttribute('data-clicked', '1');
       console.log('[GD助手] 已点击播放');
+
+      // 播放后延迟尝试画中画（需视频已加载）
+      setTimeout(() => {
+        enablePictureInPicture();
+      }, 2000);
     }
   }
 
@@ -341,6 +346,57 @@
   }
 
   /**
+   * 进入画中画模式
+   *  兜底：【若浏览器无法在后台播放 则解开该注释】
+   */
+  function enablePictureInPicture() {
+    // const video = document.querySelector('video');
+    // if (!video || !('requestPictureInPicture' in video)) return;
+    //
+    // // 如果已经在画中画，跳过
+    // if (document.pictureInPictureElement) return;
+    //
+    // // 监听是否支持画中画
+    // video.requestPictureInPicture()
+    //     .then(() => {
+    //       console.log('[GD助手] 已进入画中画模式，可后台播放');
+    //     })
+    //     .catch(err => {
+    //     });
+  }
+
+  function forcePlay() {
+    const video = document.querySelector('video');
+    if (!video) return;
+
+    // 强制静音（避免声音干扰，也提升自动播放成功率）
+    video.muted = true;
+    video.volume = 0;
+
+    // 安全调用 play()
+    try {
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(e => {
+          // 忽略常见的自动播放阻止错误
+          if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') {
+            console.warn('[GD助手] 播放失败:', e);
+          }
+        });
+      }
+    } catch (e) {
+      // 同步错误（极少见，但保险起见）
+      if (e.name !== 'NotAllowedError') {
+        console.warn('[GD助手] play() 同步错误:', e);
+      }
+    }
+  }
+
+  clickPlay();
+  setTimeout(() => {
+    muteVideo();
+  }, 5000);
+  /**
    * 主循环
    */
   setInterval(() => {
@@ -348,6 +404,7 @@
 
     clickPlay();
     // muteVideo();
+    forcePlay();
     checkVideoCompleted();
 
     // 处理答题结果弹窗
@@ -363,6 +420,22 @@
     autoAnswer();
   }, 1500);
 
-  clickPlay();
-  muteVideo(); // 只执行一次静音
+  /**
+   * 每 5 秒派发多种用户事件
+   *   保持页面活跃
+   */
+  setInterval(() => {
+    if (!isRunning) return;
+
+    const events = ['mousemove', 'mousedown', 'mouseup', 'keydown', 'click'];
+    events.forEach(type => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      document.dispatchEvent(event);
+    });
+
+    // 同时 focus 页面
+    window.focus();
+  }, 5000);
+
+
 })();
