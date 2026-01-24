@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         广东公需课自动刷课助手
 // @namespace    https://github.com/
-// @version      1.1.6
+// @version      1.2.0
 // @description  自动播放、静音、答题、跳转下一节，支持页面刷新后自动恢复，浏览器页面可以不用显示在最上层
 // @author       CxCS
 // @match        https://ggfw.hrss.gd.gov.cn/zxpx/auc/play/player*
@@ -392,6 +392,37 @@
     }
   }
 
+  /**
+   *  自动检测视频卡死 强制刷新
+   */
+  let reloadAttempt = parseInt(sessionStorage.getItem('gd_reload_attempt') || '0');
+
+  function checkAndReloadIfStuck() {
+    if (!isRunning) return;
+
+    const video = document.querySelector('video');
+    const loadingAnim = document.querySelector('.prism-play-animation');
+    const progressText = document.querySelector('.learnpercent span span');
+
+    // 有加载动画 + 不是“已完成”
+    const isStuck = loadingAnim &&
+        video &&
+        (isNaN(video.duration) || video.duration === 0) &&
+        //  视频时长为 0 (可能视频初始卡死,也可能播放中途卡死)
+        // video.currentTime === 0 &&
+        (!progressText || !/已完成/.test(progressText.innerText));
+
+    if (isStuck && reloadAttempt < 2) { // 最多重试 2 次
+      reloadAttempt++;
+      sessionStorage.setItem('gd_reload_attempt', reloadAttempt.toString());
+      console.log(`[GD助手] 视频卡死，第 ${reloadAttempt} 次自动刷新...`);
+      setTimeout(() => location.reload(), 1000);
+    } else if (reloadAttempt >= 2) {
+      console.warn('[GD助手] 已重试 2 次，停止自动刷新');
+      sessionStorage.removeItem('gd_reload_attempt');
+    }
+  }
+
   clickPlay();
   setTimeout(() => {
     muteVideo();
@@ -401,8 +432,9 @@
    */
   setInterval(() => {
     if (!isRunning) return;
-
+    
     clickPlay();
+    checkAndReloadIfStuck();
     // muteVideo();
     forcePlay();
     checkVideoCompleted();
@@ -419,6 +451,10 @@
     // 最后尝试答题
     autoAnswer();
   }, 1500);
+
+  setInterval(() => {
+    checkAndReloadIfStuck();
+  }, 5000);
 
   /**
    * 每 5 秒派发多种用户事件
