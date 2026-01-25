@@ -54,8 +54,8 @@
       ">−</button>
     </div>
     <h5 style="margin: 0 0 10px 0; font-size: 12px;">作\t&thinsp;者：CxCS</h5>
-    <button id="gd-start" style="width: 100%; padding: 5px 8px; margin-bottom: 8px; background: #2ecc71; border: none; color: white; cursor: pointer; border-radius: 4px;">▶ 启动脚本</button>
-    <button id="gd-stop" style="width: 100%; padding: 5px 8px; margin-bottom: 8px; background: #e74c3c; border: none; color: white; cursor: pointer; border-radius: 4px; display: none;">⏸ 关闭脚本</button>
+    <button id="gd-start" style="width: 100%; padding: 5px 8px; margin-bottom: 8px; background: #2ecc71; border: none; color: white; cursor: pointer; border-radius: 4px;">启动脚本</button>
+    <button id="gd-stop" style="width: 100%; padding: 5px 8px; margin-bottom: 8px; background: #e74c3c; border: none; color: white; cursor: pointer; border-radius: 4px; display: none;">关闭脚本</button>
     <div style="font-size:12px;color:#ecf0f1;">自动播放·静音·答题·跳转下一章</div>
   </div>
 `;
@@ -394,34 +394,53 @@
 
   /**
    *  自动检测视频卡死 强制刷新
+   *     进度条长时间没有变化
    */
-  let reloadAttempt = parseInt(sessionStorage.getItem('gd_reload_attempt') || '0');
+    let lastTime = -1;
+    let stuckCount = 0;
+    const STUCK_THRESHOLD = 3; // 连续3次没变化就认为卡死
 
-  function checkAndReloadIfStuck() {
-    if (!isRunning) return;
+    function checkVideoStuck() {
+        if (!isRunning) return;
 
-    const video = document.querySelector('video');
-    const loadingAnim = document.querySelector('.prism-play-animation');
-    const progressText = document.querySelector('.learnpercent span span');
+        const video = document.querySelector('video');
+        if (!video || video.paused || video.ended) return;
 
-    // 有加载动画 + 不是“已完成”
-    const isStuck = loadingAnim &&
-        video &&
-        (isNaN(video.duration) || video.duration === 0) &&
-        //  视频时长为 0 (可能视频初始卡死,也可能播放中途卡死)
-        // video.currentTime === 0 &&
-        (!progressText || !/已完成/.test(progressText.innerText));
+        const currentTime = video.currentTime;
+        const duration = video.duration;
 
-    if (isStuck && reloadAttempt < 2) { // 最多重试 2 次
-      reloadAttempt++;
-      sessionStorage.setItem('gd_reload_attempt', reloadAttempt.toString());
-      console.log(`[GD助手] 视频卡死，第 ${reloadAttempt} 次自动刷新...`);
-      setTimeout(() => location.reload(), 1000);
-    } else if (reloadAttempt >= 2) {
-      console.warn('[GD助手] 已重试 2 次，停止自动刷新');
-      sessionStorage.removeItem('gd_reload_attempt');
+        // 如果视频还没加载出时长，跳过（刚开始加载）
+        if (isNaN(duration) || duration <= 0) return;
+
+        // 检查时间是否停滞
+        if (lastTime === currentTime) {
+            stuckCount++;
+            console.log(`[GD助手] 视频时间停滞 ( ${currentTime}s)，第  ${stuckCount} 次`);
+
+            if (stuckCount >= STUCK_THRESHOLD) {
+                const reloadAttempt = parseInt(sessionStorage.getItem('gd_reload_attempt') || '0');
+                if (reloadAttempt < 2) {
+                    sessionStorage.setItem('gd_reload_attempt', (reloadAttempt + 1).toString());
+                    console.log(`[GD助手] 视频卡死（时间停滞），第  $ {reloadAttempt + 1} 次自动刷新...`);
+                    setTimeout(() => location.reload(), 1000);
+                    return;
+                } else {
+                    console.warn('[GD助手] 已重试 2 次，停止自动刷新');
+                    sessionStorage.removeItem('gd_reload_attempt');
+                }
+            }
+        } else {
+            // 时间在前进，重置计数
+            stuckCount = 0;
+        }
+
+        lastTime = currentTime;
     }
-  }
+
+  // 每十秒检测进度条变化
+  setInterval(() => {
+    checkVideoStuck();
+  }, 10000);
 
   clickPlay();
   setTimeout(() => {
@@ -432,9 +451,8 @@
    */
   setInterval(() => {
     if (!isRunning) return;
-    
+
     clickPlay();
-    checkAndReloadIfStuck();
     // muteVideo();
     forcePlay();
     checkVideoCompleted();
@@ -451,10 +469,6 @@
     // 最后尝试答题
     autoAnswer();
   }, 1500);
-
-  setInterval(() => {
-    checkAndReloadIfStuck();
-  }, 5000);
 
   /**
    * 每 5 秒派发多种用户事件
